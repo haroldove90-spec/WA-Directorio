@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Save, RotateCcw, CheckCircle2 } from 'lucide-react';
 import { AppSettings } from '../types/app';
 
@@ -26,7 +26,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [closingsText, setClosingsText] = useState(
     settings.spintaxClosings.join('\n')
   );
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [noticeText, setNoticeText] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDemoSpeedMs(settings.demoSpeedMs);
+    setProductionDelayLabel(settings.productionDelayLabel);
+    setBotWelcomeMessage(settings.botWelcomeMessage);
+    setGreetingsText(settings.spintaxGreetings.join('\n'));
+    setClosingsText(settings.spintaxClosings.join('\n'));
+  }, [settings]);
+
+  const showTempNotice = (text: string) => {
+    setNoticeText(text);
+    window.setTimeout(() => setNoticeText(null), 2600);
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,8 +59,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       spintaxGreetings: greetings.length > 0 ? greetings : settings.spintaxGreetings,
       spintaxClosings: closings.length > 0 ? closings : settings.spintaxClosings,
     });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2500);
+    showTempNotice('Cambios guardados y aplicados al simulador.');
+  };
+
+  const handleResetClick = () => {
+    onResetDemoData();
+    showTempNotice('Demo restablecida a los valores iniciales.');
   };
 
   return (
@@ -67,7 +84,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <button
           type="button"
-          onClick={onResetDemoData}
+          onClick={handleResetClick}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E2E8F0] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap shrink-0"
         >
           <RotateCcw className="h-3.5 w-3.5" />
@@ -182,10 +199,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Footer actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#E2E8F0]">
           <div className="text-xs text-[#075E54] font-medium flex items-center gap-1.5">
-            {savedNotice && (
+            {noticeText && (
               <>
                 <CheckCircle2 className="h-4 w-4 text-[#25D366]" />
-                <span>Cambios guardados y aplicados al simulador.</span>
+                <span>{noticeText}</span>
               </>
             )}
           </div>

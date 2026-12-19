@@ -140,6 +140,21 @@ export const DirectoryBotModule: React.FC<DirectoryBotModuleProps> = ({
     [records]
   );
 
+  useEffect(() => {
+    if (quickColonia !== 'Todas' && !uniqueColonias.includes(quickColonia)) {
+      setQuickColonia(uniqueColonias[0] ?? 'Todas');
+    }
+    if (tableColoniaFilter !== 'Todas' && !uniqueColonias.includes(tableColoniaFilter)) {
+      setTableColoniaFilter('Todas');
+    }
+  }, [uniqueColonias, quickColonia, tableColoniaFilter]);
+
+  useEffect(() => {
+    if (tableGiroFilter !== 'Todos' && !uniqueGiros.includes(tableGiroFilter)) {
+      setTableGiroFilter('Todos');
+    }
+  }, [uniqueGiros, tableGiroFilter]);
+
   const filteredRecords = useMemo(() => {
     const q = tableSearch.toLowerCase().trim();
     return records.filter((r) => {

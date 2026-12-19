@@ -30,31 +30,75 @@ import {
 } from './types/app';
 import { searchDirectoryForBot } from './utils/directorySearch';
 
+const STORAGE_KEY = 'wa_directorio_autopost_demo_v1';
+
+interface PersistedDemoState {
+  settings: AppSettings;
+  messagesToday: number;
+  lastBroadcastText: string;
+  lines: WhatsAppLine[];
+  selectedTemplateId: string;
+  campaignMessage: string;
+  selectedCategories: GroupCategory[];
+  excelFileName: string;
+  directoryRecords: BusinessRecord[];
+  externalContactsOffset: number;
+  logs: ActivityLog[];
+}
+
+function loadPersistedState(): Partial<PersistedDemoState> | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedDemoState>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
+  const persisted = useMemo(() => loadPersistedState(), []);
+
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Global App Settings
-  const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(
+    persisted?.settings ?? INITIAL_SETTINGS
+  );
 
   // KPI & Telemetry state
-  const [messagesToday, setMessagesToday] = useState<number>(1420);
-  const [lastBroadcastText, setLastBroadcastText] = useState<string>('hace 3 min');
+  const [messagesToday, setMessagesToday] = useState<number>(
+    typeof persisted?.messagesToday === 'number' ? persisted.messagesToday : 1420
+  );
+  const [lastBroadcastText, setLastBroadcastText] = useState<string>(
+    persisted?.lastBroadcastText ?? 'hace 3 min'
+  );
 
   // Module 3: Multi-line state
-  const [lines, setLines] = useState<WhatsAppLine[]>(INITIAL_LINES);
+  const [lines, setLines] = useState<WhatsAppLine[]>(
+    Array.isArray(persisted?.lines) && persisted.lines.length > 0
+      ? persisted.lines
+      : INITIAL_LINES
+  );
 
   // Module 1: AutoPost Campaign Editor & Simulation state
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(CAMPAIGN_TEMPLATES[0].id);
-  const [campaignMessage, setCampaignMessage] = useState<string>(CAMPAIGN_TEMPLATES[0].message);
-  const [flyerUrl, setFlyerUrl] = useState<string | null>(CAMPAIGN_TEMPLATES[0].flyerUrl);
-  const [flyerLabel, setFlyerLabel] = useState<string>(CAMPAIGN_TEMPLATES[0].flyerLabel);
-  const [selectedCategories, setSelectedCategories] = useState<GroupCategory[]>([
-    'CDMX',
-    'Vecinos',
-    'Clasificados',
-    'Oficios',
-  ]);
+  const initialTemplate =
+    CAMPAIGN_TEMPLATES.find((t) => t.id === persisted?.selectedTemplateId) ??
+    CAMPAIGN_TEMPLATES[0];
+
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialTemplate.id);
+  const [campaignMessage, setCampaignMessage] = useState<string>(
+    persisted?.campaignMessage ?? initialTemplate.message
+  );
+  const [flyerUrl, setFlyerUrl] = useState<string | null>(initialTemplate.flyerUrl);
+  const [flyerLabel, setFlyerLabel] = useState<string>(initialTemplate.flyerLabel);
+  const [selectedCategories, setSelectedCategories] = useState<GroupCategory[]>(
+    Array.isArray(persisted?.selectedCategories)
+      ? persisted.selectedCategories
+      : ['CDMX', 'Vecinos', 'Clasificados', 'Oficios']
+  );
   const [antiSpamDelayEnabled, setAntiSpamDelayEnabled] = useState<boolean>(true);
   const [spintaxEnabled, setSpintaxEnabled] = useState<boolean>(true);
 
@@ -63,35 +107,108 @@ export default function App() {
   >('idle');
   const [processedCount, setProcessedCount] = useState<number>(0);
   const [targetGroupQueue, setTargetGroupQueue] = useState<typeof SIMULATED_GROUPS>([]);
+  const [customIdleStatus, setCustomIdleStatus] = useState<string | null>(null);
   const [liveStatusLine, setLiveStatusLine] = useState<string>(
     'Listo para iniciar distribución automática en 214 grupos'
   );
   const [broadcastFeed, setBroadcastFeed] = useState<BroadcastFeedItem[]>([]);
 
-  // Refs to keep interval fresh without resetting cadence
+  // Refs to keep interval fresh without tearing down and recreating timer on every tick
   const broadcastIndexRef = useRef<number>(0);
   const queueRef = useRef<typeof SIMULATED_GROUPS>([]);
+  const linesRef = useRef<WhatsAppLine[]>(lines);
+  const broadcastRuntimeRef = useRef({
+    campaignMessage,
+    spintaxEnabled,
+    flyerUrl,
+    spintaxGreetings: settings.spintaxGreetings,
+    spintaxClosings: settings.spintaxClosings,
+  });
+
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
+
+  useEffect(() => {
+    broadcastRuntimeRef.current = {
+      campaignMessage,
+      spintaxEnabled,
+      flyerUrl,
+      spintaxGreetings: settings.spintaxGreetings,
+      spintaxClosings: settings.spintaxClosings,
+    };
+  }, [
+    campaignMessage,
+    spintaxEnabled,
+    flyerUrl,
+    settings.spintaxGreetings,
+    settings.spintaxClosings,
+  ]);
 
   // Module 2: Excel Directory & Bot Chat state
-  const [excelFileName, setExcelFileName] = useState<string>('directorio_negocios_2026.xlsx');
+  const [excelFileName, setExcelFileName] = useState<string>(
+    persisted?.excelFileName ?? 'directorio_negocios_2026.xlsx'
+  );
   const [directoryRecords, setDirectoryRecords] = useState<BusinessRecord[]>(
-    INITIAL_DIRECTORY_RECORDS
+    Array.isArray(persisted?.directoryRecords) && persisted.directoryRecords.length > 0
+      ? persisted.directoryRecords
+      : INITIAL_DIRECTORY_RECORDS
   );
   const [externalContactsOffset, setExternalContactsOffset] = useState<number>(
-    BASE_EXTERNAL_CONTACTS_OFFSET
+    typeof persisted?.externalContactsOffset === 'number'
+      ? persisted.externalContactsOffset
+      : BASE_EXTERNAL_CONTACTS_OFFSET
   );
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome-1',
       sender: 'bot',
-      text: INITIAL_SETTINGS.botWelcomeMessage,
+      text: (persisted?.settings ?? INITIAL_SETTINGS).botWelcomeMessage,
       timestamp: formatCurrentTime(),
     },
   ]);
   const [botTyping, setBotTyping] = useState<boolean>(false);
 
   // Module 5: Activity Logs
-  const [logs, setLogs] = useState<ActivityLog[]>(INITIAL_LOGS);
+  const [logs, setLogs] = useState<ActivityLog[]>(
+    Array.isArray(persisted?.logs) && persisted.logs.length > 0
+      ? persisted.logs
+      : INITIAL_LOGS
+  );
+
+  // Persist demo state to localStorage so accidental refreshes preserve uploaded Excel/QR lines/settings
+  useEffect(() => {
+    try {
+      const payload: PersistedDemoState = {
+        settings,
+        messagesToday,
+        lastBroadcastText,
+        lines,
+        selectedTemplateId,
+        campaignMessage,
+        selectedCategories,
+        excelFileName,
+        directoryRecords,
+        externalContactsOffset,
+        logs,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private mode errors gracefully
+    }
+  }, [
+    settings,
+    messagesToday,
+    lastBroadcastText,
+    lines,
+    selectedTemplateId,
+    campaignMessage,
+    selectedCategories,
+    excelFileName,
+    directoryRecords,
+    externalContactsOffset,
+    logs,
+  ]);
 
   const appendLog = (entry: Omit<ActivityLog, 'id' | 'timestamp'>) => {
     setLogs((prev) => [
@@ -111,7 +228,13 @@ export default function App() {
 
   const totalDisplayedContacts = externalContactsOffset + directoryRecords.length;
 
-  // Broadcast live simulation timer
+  const selectedGroupsCount = useMemo(
+    () =>
+      SIMULATED_GROUPS.filter((g) => selectedCategories.includes(g.category)).length,
+    [selectedCategories]
+  );
+
+  // Broadcast live simulation timer (stable interval using refs so it does not reset every tick)
   useEffect(() => {
     if (broadcastStatus !== 'running') return;
 
@@ -120,6 +243,7 @@ export default function App() {
     const timer = window.setInterval(() => {
       const queue = queueRef.current;
       const idx = broadcastIndexRef.current;
+      const activeLines = linesRef.current.filter((l) => l.status === 'Conectado');
 
       if (idx >= queue.length) {
         setBroadcastStatus('completed');
@@ -129,7 +253,7 @@ export default function App() {
         appendLog({
           type: 'autopost',
           title: `Campaña finalizada (${queue.length} grupos)`,
-          detail: `Distribución completada en ${connectedLines.length} líneas activas sin bloqueos`,
+          detail: `Distribución completada en ${activeLines.length} líneas activas sin bloqueos`,
           source: 'AutoPost Multi-Línea',
           status: 'Exitoso',
         });
@@ -137,21 +261,21 @@ export default function App() {
         return;
       }
 
-      const activeLines = lines.filter((l) => l.status === 'Conectado');
       if (activeLines.length === 0) {
         setBroadcastStatus('paused');
         setLiveStatusLine('Envío pausado: no hay líneas conectadas disponibles');
         return;
       }
 
+      const runtime = broadcastRuntimeRef.current;
       const group = queue[idx];
       const assignedLine = activeLines[idx % activeLines.length];
       const variedText = applySpintax(
-        campaignMessage,
+        runtime.campaignMessage,
         idx,
-        spintaxEnabled,
-        settings.spintaxGreetings,
-        settings.spintaxClosings
+        runtime.spintaxEnabled,
+        runtime.spintaxGreetings,
+        runtime.spintaxClosings
       );
       const timeNow = formatCurrentTime();
       const currentNumber = idx + 1;
@@ -179,7 +303,7 @@ export default function App() {
           category: group.category,
           lineLabel: assignedLine.label,
           messagePreview: variedText,
-          hasFlyer: Boolean(flyerUrl),
+          hasFlyer: Boolean(runtime.flyerUrl),
           timestamp: timeNow,
         },
         ...prev.slice(0, 49),
@@ -190,7 +314,7 @@ export default function App() {
           type: 'autopost',
           title: `${assignedLine.label} publicó en ${group.name}`,
           detail: `Grupo ${currentNumber}/${queue.length} · ${group.category}${
-            spintaxEnabled ? ' · Spintax activo' : ''
+            runtime.spintaxEnabled ? ' · Spintax activo' : ''
           }`,
           source: assignedLine.label,
           status: 'Exitoso',
@@ -201,18 +325,7 @@ export default function App() {
     }, tickMs);
 
     return () => window.clearInterval(timer);
-  }, [
-    broadcastStatus,
-    antiSpamDelayEnabled,
-    settings.demoSpeedMs,
-    settings.spintaxGreetings,
-    settings.spintaxClosings,
-    campaignMessage,
-    spintaxEnabled,
-    flyerUrl,
-    lines,
-    connectedLines.length,
-  ]);
+  }, [broadcastStatus, antiSpamDelayEnabled, settings.demoSpeedMs]);
 
   // Handlers: Module 1
   const handleSelectTemplate = (templateId: string) => {
@@ -225,6 +338,7 @@ export default function App() {
   };
 
   const handleToggleCategory = (category: GroupCategory) => {
+    setCustomIdleStatus(null);
     setSelectedCategories((prev) =>
       prev.includes(category) ? prev.filter((c) => c !== category) : [...prev, category]
     );
@@ -236,6 +350,7 @@ export default function App() {
 
     queueRef.current = queue;
     broadcastIndexRef.current = 0;
+    setCustomIdleStatus(null);
     setTargetGroupQueue(queue);
     setProcessedCount(0);
     setBroadcastFeed([]);
@@ -264,9 +379,12 @@ export default function App() {
   };
 
   const handleStopBroadcast = () => {
+    const sentBeforeStop = processedCount;
     setBroadcastStatus('idle');
-    setLiveStatusLine(
-      `Envío detenido manualmente (${processedCount} grupos publicados en esta sesión)`
+    setProcessedCount(0);
+    broadcastIndexRef.current = 0;
+    setCustomIdleStatus(
+      `Envío detenido manualmente (${sentBeforeStop} grupos publicados en la última sesión)`
     );
   };
 
@@ -367,22 +485,43 @@ export default function App() {
   };
 
   const handleDeleteBusinessRecord = (id: string) => {
+    const target = directoryRecords.find((item) => item.id === id);
     setDirectoryRecords((prev) => prev.filter((item) => item.id !== id));
+    if (target) {
+      appendLog({
+        type: 'excel',
+        title: `Negocio eliminado: ${target.nombre}`,
+        detail: `${target.giro} en Col. ${target.colonia} retirado del directorio activo`,
+        source: 'Directorio Excel',
+        status: 'Actualizado',
+      });
+    }
   };
 
   // Handlers: Module 3
   const handleToggleLineStatus = (lineId: string) => {
+    const target = lines.find((l) => l.id === lineId);
+    const nextStatus = target?.status === 'Conectado' ? 'Pausado' : 'Conectado';
     setLines((prev) =>
       prev.map((l) =>
         l.id === lineId
           ? {
               ...l,
-              status: l.status === 'Conectado' ? 'Pausado' : 'Conectado',
+              status: nextStatus,
               lastActivity: 'ahora mismo',
             }
           : l
       )
     );
+    if (target) {
+      appendLog({
+        type: 'line',
+        title: `${target.label} ${nextStatus === 'Conectado' ? 'reconectada' : 'pausada'}`,
+        detail: `${target.phone} (${target.role}) pasó a estado ${nextStatus}`,
+        source: 'Monitor QR',
+        status: 'Actualizado',
+      });
+    }
   };
 
   const handleLinkNewSimulatedLine = (phone: string) => {
@@ -409,7 +548,24 @@ export default function App() {
   };
 
   // Handlers: Settings & Reset
+  const handleUpdateSettings = (next: AppSettings) => {
+    setSettings(next);
+    // Sync welcome bubble immediately so updated bot greeting is visible without manual chat reset
+    setChatMessages((prev) =>
+      prev.map((msg, idx) =>
+        idx === 0 && msg.sender === 'bot' && msg.id.startsWith('welcome-')
+          ? { ...msg, text: next.botWelcomeMessage }
+          : msg
+      )
+    );
+  };
+
   const handleResetDemoData = () => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setSettings(INITIAL_SETTINGS);
     setMessagesToday(1420);
     setLastBroadcastText('hace 3 min');
@@ -421,7 +577,9 @@ export default function App() {
     setSelectedCategories(['CDMX', 'Vecinos', 'Clasificados', 'Oficios']);
     setBroadcastStatus('idle');
     setProcessedCount(0);
+    broadcastIndexRef.current = 0;
     setBroadcastFeed([]);
+    setCustomIdleStatus(null);
     setLiveStatusLine('Listo para iniciar distribución automática en 214 grupos');
     setExcelFileName('directorio_negocios_2026.xlsx');
     setDirectoryRecords(INITIAL_DIRECTORY_RECORDS);
@@ -436,6 +594,14 @@ export default function App() {
       },
     ]);
   };
+
+  const effectiveLiveStatusLine =
+    broadcastStatus === 'idle'
+      ? customIdleStatus ??
+        (selectedGroupsCount > 0
+          ? `Listo para iniciar distribución automática en ${selectedGroupsCount} grupos`
+          : 'Selecciona al menos una categoría de grupos para iniciar')
+      : liveStatusLine;
 
   const autoPostSharedProps = {
     allGroups: SIMULATED_GROUPS,
@@ -462,8 +628,8 @@ export default function App() {
     spintaxClosings: settings.spintaxClosings,
     broadcastStatus,
     processedCount,
-    targetGroupCount: targetGroupQueue.length || SIMULATED_GROUPS.length,
-    liveStatusLine,
+    targetGroupCount: targetGroupQueue.length || selectedGroupsCount,
+    liveStatusLine: effectiveLiveStatusLine,
     feed: broadcastFeed,
     onStartBroadcast: handleStartBroadcast,
     onPauseToggle: handlePauseToggle,
@@ -541,6 +707,7 @@ export default function App() {
             <ConnectedLinesView
               lines={lines}
               totalGroups={SIMULATED_GROUPS.length}
+              selectedGroupsCount={selectedGroupsCount}
               onToggleLineStatus={handleToggleLineStatus}
               onLinkNewSimulatedLine={handleLinkNewSimulatedLine}
             />
@@ -551,7 +718,7 @@ export default function App() {
           {activeSection === 'settings' && (
             <SettingsView
               settings={settings}
-              onUpdateSettings={setSettings}
+              onUpdateSettings={handleUpdateSettings}
               onResetDemoData={handleResetDemoData}
             />
           )}

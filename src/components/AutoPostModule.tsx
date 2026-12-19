@@ -90,7 +90,19 @@ export const AutoPostModule: React.FC<AutoPostModuleProps> = ({
   const [spintaxSampleIndex, setSpintaxSampleIndex] = useState(0);
 
   const connectedLines = lines.filter((l) => l.status === 'Conectado');
-  const activeSecondaryCount = Math.max(0, connectedLines.length - 1);
+  const principalConnected = connectedLines.some((l) => l.role === 'Principal');
+  const secondaryConnectedCount = connectedLines.filter((l) => l.role === 'Secundaria').length;
+
+  const linesBannerText =
+    connectedLines.length === 0
+      ? 'Sin líneas activas · Reconecta una línea en Números Conectados'
+      : principalConnected
+      ? `Línea principal + ${secondaryConnectedCount} ${
+          secondaryConnectedCount === 1 ? 'línea secundaria' : 'líneas secundarias'
+        } activas (reparto automático)`
+      : `${secondaryConnectedCount} ${
+          secondaryConnectedCount === 1 ? 'línea secundaria activa' : 'líneas secundarias activas'
+        } (principal pausada · reparto automático)`;
 
   const selectedGroups = allGroups.filter((g) => selectedCategories.includes(g.category));
   const selectedCount = selectedGroups.length;
@@ -118,9 +130,11 @@ export const AutoPostModule: React.FC<AutoPostModuleProps> = ({
   };
 
   const progressDenominator = broadcastStatus === 'idle' ? selectedCount : targetGroupCount;
+  const displayProcessed =
+    broadcastStatus === 'idle' ? 0 : Math.min(processedCount, progressDenominator);
   const progressPct =
     progressDenominator > 0
-      ? Math.min(100, Math.round((processedCount / progressDenominator) * 100))
+      ? Math.min(100, Math.round((displayProcessed / progressDenominator) * 100))
       : 0;
 
   const spintaxSample = applySpintax(
@@ -146,9 +160,14 @@ export const AutoPostModule: React.FC<AutoPostModuleProps> = ({
             Envío inteligente en más de 200 grupos con reparto multi-línea y rotación Spintax
           </p>
         </div>
-        <div className="text-xs font-medium text-[#075E54] bg-[#E7F8EE] border border-[#C6EED6] rounded-lg px-3 py-1.5 self-start sm:self-auto">
-          Línea principal + {activeSecondaryCount}{' '}
-          {activeSecondaryCount === 1 ? 'línea secundaria' : 'líneas secundarias'} activas (reparto automático)
+        <div
+          className={`text-xs font-medium rounded-lg px-3 py-1.5 self-start sm:self-auto border ${
+            connectedLines.length === 0
+              ? 'text-amber-800 bg-amber-50 border-amber-200'
+              : 'text-[#075E54] bg-[#E7F8EE] border-[#C6EED6]'
+          }`}
+        >
+          {linesBannerText}
         </div>
       </div>
 
@@ -496,7 +515,7 @@ export const AutoPostModule: React.FC<AutoPostModuleProps> = ({
           {/* Progress header */}
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <span className="text-xs font-semibold text-slate-800 tabular-nums">
-              Progreso: {processedCount} / {progressDenominator} grupos procesados
+              Progreso: {displayProcessed} / {progressDenominator} grupos procesados
             </span>
             <span className="text-xs font-mono font-semibold text-[#075E54] tabular-nums">
               {progressPct}%

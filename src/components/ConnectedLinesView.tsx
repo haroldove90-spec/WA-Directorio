@@ -15,6 +15,7 @@ import { WhatsAppLine } from '../types/app';
 interface ConnectedLinesViewProps {
   lines: WhatsAppLine[];
   totalGroups: number;
+  selectedGroupsCount: number;
   onToggleLineStatus: (lineId: string) => void;
   onLinkNewSimulatedLine: (phone: string) => void;
 }
@@ -46,6 +47,7 @@ const QR_MATRIX: number[][] = [
 export const ConnectedLinesView: React.FC<ConnectedLinesViewProps> = ({
   lines,
   totalGroups,
+  selectedGroupsCount,
   onToggleLineStatus,
   onLinkNewSimulatedLine,
 }) => {
@@ -70,12 +72,14 @@ export const ConnectedLinesView: React.FC<ConnectedLinesViewProps> = ({
 
   const connectedLines = lines.filter((l) => l.status === 'Conectado');
 
+  const activePool = selectedGroupsCount > 0 ? selectedGroupsCount : totalGroups;
+
   // Rebalance visual group counts across connected lines
   const getAssignedGroupsForLine = (line: WhatsAppLine): number => {
     if (line.status !== 'Conectado' || connectedLines.length === 0) return 0;
     const idx = connectedLines.findIndex((c) => c.id === line.id);
-    const base = Math.floor(totalGroups / connectedLines.length);
-    const rem = totalGroups % connectedLines.length;
+    const base = Math.floor(activePool / connectedLines.length);
+    const rem = activePool % connectedLines.length;
     return base + (idx < rem ? 1 : 0);
   };
 
@@ -97,7 +101,11 @@ export const ConnectedLinesView: React.FC<ConnectedLinesViewProps> = ({
             Módulo 3 · Números Conectados (Multi-línea)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Balanceo automático de los {totalGroups} grupos entre tus líneas activas de WhatsApp para reducir riesgo de bloqueo
+            Balanceo automático de{' '}
+            {selectedGroupsCount < totalGroups && selectedGroupsCount > 0
+              ? `${selectedGroupsCount} grupos seleccionados (de ${totalGroups} totales)`
+              : `los ${totalGroups} grupos`}{' '}
+            entre tus líneas activas de WhatsApp para reducir riesgo de bloqueo
           </p>
         </div>
 

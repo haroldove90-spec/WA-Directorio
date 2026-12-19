@@ -11,6 +11,24 @@ export function normalizeText(value: string): string {
     .trim();
 }
 
+function singularizeWord(word: string): string {
+  if (word.length <= 3) return word;
+  if (word.endsWith('ces') && word.length > 4) return `${word.slice(0, -3)}z`;
+  if (word.endsWith('es') && word.length > 4 && !/[aeiou]es$/.test(word)) {
+    return word.slice(0, -2);
+  }
+  if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+  return word;
+}
+
+function matchesWithPlural(queryNorm: string, targetNorm: string): boolean {
+  if (!targetNorm) return false;
+  if (queryNorm.includes(targetNorm)) return true;
+  const queryWords = queryNorm.split(' ').map(singularizeWord);
+  const targetWords = targetNorm.split(' ').map(singularizeWord);
+  return targetWords.every((tw) => queryWords.includes(tw));
+}
+
 const GIRO_SYNONYMS: Record<string, string[]> = {
   arquitecto: ['arquitecto', 'arquitectos', 'arquitectura', 'remodelacion', 'remodelaciones', 'arq', 'planos'],
   plomero: ['plomero', 'plomeros', 'plomeria', 'fuga', 'fugas', 'boiler', 'drenaje', 'hidraulica'],
@@ -47,11 +65,11 @@ export function searchDirectoryForBot(
   const uniqueGiros = Array.from(new Set(records.map((r) => r.giro)));
   const uniqueColonias = Array.from(new Set(records.map((r) => r.colonia)));
 
-  // 1. Detect Giro
+  // 1. Detect Giro (exact, Spanish plural/singular, or synonym)
   let detectedGiro: string | undefined;
   for (const giro of uniqueGiros) {
     const giroNorm = normalizeText(giro);
-    if (queryNorm.includes(giroNorm)) {
+    if (matchesWithPlural(queryNorm, giroNorm)) {
       detectedGiro = giro;
       break;
     }
@@ -152,7 +170,11 @@ export function searchDirectoryForBot(
   if (tokens.length > 0) {
     const keywordMatches = records.filter((r) => {
       const haystack = normalizeText(`${r.nombre} ${r.giro} ${r.colonia} ${r.servicio}`);
-      return tokens.some((tok) => haystack.includes(tok));
+      const haystackSingular = haystack.split(' ').map(singularizeWord).join(' ');
+      return tokens.some((tok) => {
+        const tokSing = singularizeWord(tok);
+        return haystack.includes(tok) || haystackSingular.includes(tokSing);
+      });
     });
 
     if (keywordMatches.length > 0) {
@@ -199,6 +221,31 @@ function pickField(row: Record<string, unknown>, candidates: string[]): string {
   return '';
 }
 
+function splitCsvRow(line: string, separator: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === separator && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
 function parseCsvFallback(text: string): Record<string, unknown>[] {
   const lines = text
     .split(/\r?\n/)
@@ -206,10 +253,10 @@ function parseCsvFallback(text: string): Record<string, unknown>[] {
     .filter(Boolean);
   if (lines.length < 2) return [];
   const separator = lines[0].includes(';') ? ';' : ',';
-  const headers = lines[0].split(separator).map((h) => h.replace(/^"|"$/g, '').trim());
+  const headers = splitCsvRow(lines[0], separator);
 
   return lines.slice(1).map((line) => {
-    const cols = line.split(separator).map((c) => c.replace(/^"|"$/g, '').trim());
+    const cols = splitCsvRow(line, separator);
     const obj: Record<string, unknown> = {};
     headers.forEach((header, idx) => {
       obj[header] = cols[idx] ?? '';
