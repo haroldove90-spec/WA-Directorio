@@ -1,0 +1,6 @@
+{
+  "name": "WA Directorio & AutoPost",
+  "description": "Plataforma demo comercial de publicación masiva en grupos de WhatsApp y bot buscador de directorio Excel, desarrollada por App Design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
